@@ -25,7 +25,7 @@ function notifyDaemon(retry = true) {
 }
 
 function finish() {
-  // Copilot hooks require valid JSON on stdout and exit code 0
+  // GitHub Copilot hooks require valid JSON on stdout and exit code 0
   console.log('{}');
   process.exit(0);
 }

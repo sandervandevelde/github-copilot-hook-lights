@@ -1,8 +1,8 @@
 const http = require('http');
-const mqtt = require('mqtt'); // Run: npm install mqtt in ~/.copilot/hooks
+const mqtt = require('mqtt'); // Run: npm install mqtt in ~/.github/hooks
 
-const MQTT_URL = 'mqtt://localhost:1883';
-const TOPIC = 'vscode/copilot/state';
+const MQTT_URL = 'mqtt://192.168.5.101:31883';
+const TOPIC = 'vscode/github/copilot/state';
 const PORT = 45678;
 const WAITING_DEBOUNCE_MS = 1500;
 
