@@ -2,13 +2,22 @@
   "version": 1,
   "hooks": {
     "userPromptSubmitted": [
-      { "type": "command", "command": "node ~/.github/hooks/trigger.js running" }
+      { "type": "command", "exec": "node", "args": [".github/hooks/trigger.js", "running"] }
+    ],
+    "preToolUse": [
+      { "type": "command", "exec": "node", "args": [".github/hooks/trigger.js", "tool-start"] }
+    ],
+    "postToolUse": [
+      { "type": "command", "exec": "node", "args": [".github/hooks/trigger.js", "tool-end"] }
+    ],
+    "postToolUseFailure": [
+      { "type": "command", "exec": "node", "args": [".github/hooks/trigger.js", "tool-end"] }
     ],
     "agentStop": [
-      { "type": "command", "command": "node ~/.github/hooks/trigger.js completed" }
+      { "type": "command", "exec": "node", "args": [".github/hooks/trigger.js", "completed"] }
     ],
     "sessionEnd": [
-      { "type": "command", "command": "node ~/.github/hooks/trigger.js idle" }
+      { "type": "command", "exec": "node", "args": [".github/hooks/trigger.js", "idle"] }
     ]
   }
 }
