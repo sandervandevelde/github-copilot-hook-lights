@@ -1,6 +1,9 @@
 {
   "version": 1,
   "hooks": {
+    "sessionStart": [
+      { "type": "command", "exec": "node", "args": [".github/hooks/trigger.js", "completed"] }
+    ],
     "userPromptSubmitted": [
       { "type": "command", "exec": "node", "args": [".github/hooks/trigger.js", "running"] }
     ],

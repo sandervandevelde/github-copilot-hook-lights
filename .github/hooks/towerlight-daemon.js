@@ -1,11 +1,13 @@
 const http = require('http');
+const fs = require('fs');
 const mqtt = require('mqtt');
 const observeSession = require('./session-observer');
 
 const MQTT_URL = 'mqtt://192.168.5.101:31883';
-const TOPIC = 'vscode/github/copilot/state';
+const TOPIC = 'egns/ais-demo/command';
 const PORT = 45678;
 const WAITING_DEBOUNCE_MS = 1500;
+const ACTIVE_BY_STATE = { waiting: 8, running: 4, completed: 2, idle: 1 };
 
 const client = mqtt.connect(MQTT_URL);
 let waitingTimer = null;
@@ -15,9 +17,14 @@ let observedLog = null;
 let stopObserving = null;
 
 function publishState(state) {
+  if (!Object.hasOwn(ACTIVE_BY_STATE, state)) {
+    console.error(`Unknown towerlight state: ${state}`);
+    return;
+  }
   currentState = state;
   if (client.connected) {
-    client.publish(TOPIC, state, { retain: true }, (error) => {
+    const payload = JSON.stringify({ active: ACTIVE_BY_STATE[state] });
+    client.publish(TOPIC, payload, { retain: true }, (error) => {
       if (error) {
         console.error(`Could not publish towerlight state: ${error.message}`);
       }
@@ -104,3 +111,12 @@ server.on('error', (error) => {
   if (stopObserving) stopObserving();
 });
 server.listen(PORT, '127.0.0.1');
+
+fs.watchFile(__filename, { interval: 1000 }, (current, previous) => {
+  if (current.mtimeMs !== previous.mtimeMs || current.size !== previous.size) {
+    console.error('Towerlight daemon code changed; the next hook will restart it.');
+    if (stopObserving) stopObserving();
+    client.end(true);
+    process.exit(0);
+  }
+});

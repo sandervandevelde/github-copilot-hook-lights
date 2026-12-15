@@ -33,8 +33,14 @@ state and publishes it after reconnecting. Hook failures are reported on
 standard error without blocking Copilot.
 Connecting does not publish a separate `connected` state.
 
-The configured events publish `running` on prompt submission, `completed`
-when the agent stops its turn, and `idle` when the session ends.
+MQTT messages are JSON: `waiting` publishes `{"active":8}`, `running`
+publishes `{"active":4}`, `completed` publishes `{"active":2}`, and `idle`
+publishes `{"active":1}`.
+
+The configured events publish `completed` when a session starts or the agent
+stops its turn, `running` on prompt submission, and `idle` when the session
+ends. A session can start only when its first prompt is submitted, so
+`completed` may be followed immediately by `running`.
 For SDK sessions, the daemon observes the current local session log:
 pending permission requests show `waiting` after 150 milliseconds, approval
 returns to `running`, and cancelling chat sets `idle`. Log contents are not
@@ -49,3 +55,8 @@ prompts from long-running tools or detect chat cancellation.
 Restart any existing tower light daemon after changing its code or hook
 configuration so the new event handling takes effect.
 The detached daemon survives restarting VS Code.
+The daemon detects changes to `towerlight-daemon.js` and exits; the next hook
+starts it with the updated code. Older daemons without this detection must
+be stopped manually once.
+Changing the topic does not remove retained messages already stored on the
+previous MQTT topic.
