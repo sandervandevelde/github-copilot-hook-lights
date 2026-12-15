@@ -47,8 +47,13 @@ the previously saved state. The observer starts when a hook first attaches
 a session log, not automatically when the workspace opens.
 loading or resuming the observed session sets `completed` before a prompt;
 pending permission requests show `waiting` after 150 milliseconds, approval
-returns to `running`, and cancelling chat sets `idle`. Log contents are not
-published or sent anywhere. Only the most recently attached session is tracked.
+returns to `running`, and cancelling chat sets `idle`. Unanswered `ask_user`
+questions also show `waiting`, including questions and permission requests
+from subagents. The light returns to `running` only when all outstanding
+questions and permissions are resolved. Subagent lifecycle hooks are ignored:
+a subagent finishing must not mark the main agent as `completed` or attach
+a different session log. Log contents are not published or sent anywhere.
+Only the most recently attached session is tracked.
 The SDK log format is not a stable public API; changes can require updating
 `session-observer.js`. Observer errors are reported on standard error.
 Temporary log-read errors are retried without detaching the observer.
@@ -69,3 +74,14 @@ new prompt. Older daemons that exit and wait for a hook must be restarted
 manually once to load this behavior.
 Changing the topic does not remove retained messages already stored on the
 previous MQTT topic.
+
+## Run regression tests
+
+From the repository root:
+
+```powershell
+node --test .github\hooks\session-observer.test.js .github\hooks\trigger.test.js
+```
+
+Tests use temporary session logs and stubbed hook requests, without publishing
+MQTT messages.

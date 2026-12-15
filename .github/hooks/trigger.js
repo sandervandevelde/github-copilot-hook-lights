@@ -12,6 +12,10 @@ try {
   const input = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8').trim();
   if (input) {
     const event = JSON.parse(input);
+    if (event.agentId || event.parentAgentId) {
+      finish();
+      return;
+    }
     const sessionId = event.sessionId || event.session_id;
     sessionLog = event.transcriptPath || event.transcript_path;
     if (!sessionLog && typeof sessionId === 'string' && /^[a-zA-Z0-9-]+$/.test(sessionId)) {

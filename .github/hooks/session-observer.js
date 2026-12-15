@@ -10,39 +10,64 @@ module.exports = function observeSession(filename, publishState, startOffset) {
   let lastParseError = null;
   const lifecycleEvents = [];
   const permissions = new Set();
+  const questions = new Set();
+
+  function scheduleWaiting() {
+    if (waitingTimer === null) {
+      waitingTimer = setTimeout(() => {
+        waitingTimer = null;
+        if (permissions.size > 0 || questions.size > 0) publishState('waiting');
+      }, 150);
+    }
+  }
+
+  function resumeIfReady(removed) {
+    if (removed && permissions.size === 0 && questions.size === 0) {
+      clearTimeout(waitingTimer);
+      waitingTimer = null;
+      publishState('running');
+    }
+  }
 
   function reset(state) {
     clearTimeout(waitingTimer);
     waitingTimer = null;
     permissions.clear();
+    questions.clear();
     publishState(state);
   }
 
   function handle(event) {
-    if (event.agentId) return;
     const data = event.data || {};
+    if (event.type === 'tool.execution_start' && data.toolName === 'ask_user') {
+      questions.add(data.toolCallId);
+      scheduleWaiting();
+      return;
+    }
+    if (event.type === 'tool.execution_complete' && questions.has(data.toolCallId)) {
+      resumeIfReady(questions.delete(data.toolCallId));
+      return;
+    }
+    if (event.type === 'permission.requested') {
+      permissions.add(data.requestId);
+      scheduleWaiting();
+      return;
+    }
+    if (event.type === 'permission.completed') {
+      const removed = permissions.delete(data.requestId);
+      if (!event.agentId && data.result && data.result.kind === 'cancelled') {
+        reset('idle');
+      } else {
+        resumeIfReady(removed);
+      }
+      return;
+    }
+    if (event.agentId || (data.input && (data.input.agentId || data.input.parentAgentId))) return;
     if (['session.start', 'session.resume', 'session.shutdown', 'abort'].includes(event.type)) {
       lifecycleEvents.push({ type: event.type, timestamp: event.timestamp });
       if (lifecycleEvents.length > 10) lifecycleEvents.shift();
     }
-    if (event.type === 'permission.requested') {
-      permissions.add(data.requestId);
-      if (waitingTimer === null) {
-        waitingTimer = setTimeout(() => {
-          waitingTimer = null;
-          if (permissions.size > 0) publishState('waiting');
-        }, 150);
-      }
-    } else if (event.type === 'permission.completed') {
-      const removed = permissions.delete(data.requestId);
-      if (data.result && data.result.kind === 'cancelled') {
-        reset('idle');
-      } else if (removed && permissions.size === 0) {
-        clearTimeout(waitingTimer);
-        waitingTimer = null;
-        publishState('running');
-      }
-    } else if (event.type === 'session.start' || event.type === 'session.resume') {
+    if (event.type === 'session.start' || event.type === 'session.resume') {
       reset('completed');
     } else if (event.type === 'abort' || event.type === 'session.shutdown') {
       reset('idle');
@@ -105,7 +130,8 @@ module.exports = function observeSession(filename, publishState, startOffset) {
   stop.getOffset = () => offset - Buffer.byteLength(remainder) -
     (decoder.lastNeed ? decoder.lastTotal - decoder.lastNeed : 0);
   stop.getStatus = () => ({
-    offset, lastError, lastParseError, pendingPermissions: permissions.size, lifecycleEvents
+    offset, lastError, lastParseError, pendingPermissions: permissions.size,
+    pendingQuestions: questions.size, lifecycleEvents
   });
   publishState('completed');
   return stop;
