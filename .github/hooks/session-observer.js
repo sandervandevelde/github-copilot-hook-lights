@@ -1,11 +1,14 @@
 const fs = require('fs');
 const { StringDecoder } = require('string_decoder');
 
-module.exports = function observeSession(filename, publishState) {
-  let offset = fs.statSync(filename).size;
+module.exports = function observeSession(filename, publishState, startOffset) {
+  let offset = startOffset === undefined ? fs.statSync(filename).size : startOffset;
   let remainder = '';
   let decoder = new StringDecoder('utf8');
   let waitingTimer = null;
+  let lastError = null;
+  let lastParseError = null;
+  const lifecycleEvents = [];
   const permissions = new Set();
 
   function reset(state) {
@@ -18,6 +21,10 @@ module.exports = function observeSession(filename, publishState) {
   function handle(event) {
     if (event.agentId) return;
     const data = event.data || {};
+    if (['session.start', 'session.resume', 'session.shutdown', 'abort'].includes(event.type)) {
+      lifecycleEvents.push({ type: event.type, timestamp: event.timestamp });
+      if (lifecycleEvents.length > 10) lifecycleEvents.shift();
+    }
     if (event.type === 'permission.requested') {
       permissions.add(data.requestId);
       if (waitingTimer === null) {
@@ -35,11 +42,13 @@ module.exports = function observeSession(filename, publishState) {
         waitingTimer = null;
         publishState('running');
       }
+    } else if (event.type === 'session.start' || event.type === 'session.resume') {
+      reset('completed');
     } else if (event.type === 'abort' || event.type === 'session.shutdown') {
       reset('idle');
     } else if (event.type === 'user.message') {
       reset('running');
-    } else if (event.type === 'hook.start' && data.hookType === 'agentStop') {
+    } else if (event.type === 'hook.start' && ['sessionStart', 'agentStop'].includes(data.hookType)) {
       reset('completed');
     } else if (event.type === 'hook.start' && data.hookType === 'sessionEnd') {
       reset('idle');
@@ -58,7 +67,10 @@ module.exports = function observeSession(filename, publishState) {
         reset('idle');
       }
       const buffer = Buffer.alloc(Math.min(65536, size - offset));
-      if (buffer.length === 0) return;
+      if (buffer.length === 0) {
+        lastError = null;
+        return;
+      }
       const count = fs.readSync(fd, buffer, 0, buffer.length, offset);
       offset += count;
       remainder += decoder.write(buffer.subarray(0, count));
@@ -66,19 +78,35 @@ module.exports = function observeSession(filename, publishState) {
       while ((newline = remainder.indexOf('\n')) !== -1) {
         const line = remainder.slice(0, newline);
         remainder = remainder.slice(newline + 1);
-        if (line.trim()) handle(JSON.parse(line));
+        if (line.trim()) {
+          try {
+            handle(JSON.parse(line));
+          } catch (error) {
+            lastParseError = error.message;
+            console.error(`Could not parse Copilot session event: ${error.message}`);
+          }
+        }
       }
+      lastError = null;
     } catch (error) {
-      console.error(`Could not observe Copilot session: ${error.message}`);
-      clearInterval(timer);
-      reset('idle');
+      if (lastError !== error.message) {
+        console.error(`Could not observe Copilot session; retrying: ${error.message}`);
+      }
+      lastError = error.message;
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
     }
   }, 100);
 
-  return () => {
+  const stop = () => {
     clearInterval(timer);
     clearTimeout(waitingTimer);
   };
+  stop.getOffset = () => offset - Buffer.byteLength(remainder) -
+    (decoder.lastNeed ? decoder.lastTotal - decoder.lastNeed : 0);
+  stop.getStatus = () => ({
+    offset, lastError, lastParseError, pendingPermissions: permissions.size, lifecycleEvents
+  });
+  publishState('completed');
+  return stop;
 };

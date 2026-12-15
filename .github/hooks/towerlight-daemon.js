@@ -1,5 +1,6 @@
 const http = require('http');
 const fs = require('fs');
+const { spawn } = require('child_process');
 const mqtt = require('mqtt');
 const observeSession = require('./session-observer');
 
@@ -15,6 +16,7 @@ let currentState = null;
 let pendingTools = 0;
 let observedLog = null;
 let stopObserving = null;
+let lastPublication = null;
 
 function publishState(state) {
   if (!Object.hasOwn(ACTIVE_BY_STATE, state)) {
@@ -24,9 +26,14 @@ function publishState(state) {
   currentState = state;
   if (client.connected) {
     const payload = JSON.stringify({ active: ACTIVE_BY_STATE[state] });
+    const publication = { state, timestamp: new Date().toISOString(), error: null, acknowledged: false };
+    lastPublication = publication;
     client.publish(TOPIC, payload, { retain: true }, (error) => {
       if (error) {
+        publication.error = error.message;
         console.error(`Could not publish towerlight state: ${error.message}`);
+      } else {
+        publication.acknowledged = true;
       }
     });
   }
@@ -39,7 +46,28 @@ client.on('connect', () => {
 });
 client.on('error', (error) => console.error(`MQTT connection error: ${error.message}`));
 
+if (process.argv[2]) {
+  observedLog = process.argv[2];
+  const offset = Number(process.argv[4]);
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new Error('Invalid session observer restart offset');
+  }
+  stopObserving = observeSession(observedLog, publishState, offset);
+}
+if (process.argv[3]) publishState(process.argv[3]);
+
 const server = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/status') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      state: currentState,
+      mqttConnected: client.connected,
+      lastPublication,
+      sessionLog: observedLog,
+      observer: stopObserving ? stopObserving.getStatus() : null
+    }));
+    return;
+  }
   let body = '';
   req.setEncoding('utf8');
   req.on('data', (chunk) => {
@@ -112,11 +140,31 @@ server.on('error', (error) => {
 });
 server.listen(PORT, '127.0.0.1');
 
-fs.watchFile(__filename, { interval: 1000 }, (current, previous) => {
-  if (current.mtimeMs !== previous.mtimeMs || current.size !== previous.size) {
-    console.error('Towerlight daemon code changed; the next hook will restart it.');
-    if (stopObserving) stopObserving();
-    client.end(true);
-    process.exit(0);
-  }
-});
+const watchedFiles = [__filename, require.resolve('./session-observer')];
+let restarting = false;
+for (const filename of watchedFiles) {
+  fs.watchFile(filename, { interval: 1000 }, (current, previous) => {
+    if (!restarting && (current.mtimeMs !== previous.mtimeMs || current.size !== previous.size)) {
+      restarting = true;
+      console.error('Towerlight code changed; restarting with the current session observer.');
+      const offset = stopObserving ? stopObserving.getOffset() : 0;
+      if (stopObserving) stopObserving();
+      for (const watched of watchedFiles) fs.unwatchFile(watched);
+      clearTimeout(waitingTimer);
+      client.end(true);
+      server.close(() => {
+        const daemon = spawn(process.execPath,
+          [__filename, observedLog || '', currentState || '', String(offset)],
+          { detached: true, stdio: 'ignore' });
+        daemon.on('error', (error) => {
+          console.error(`Could not restart towerlight daemon: ${error.message}`);
+          process.exit(1);
+        });
+        daemon.on('spawn', () => {
+          daemon.unref();
+          process.exit(0);
+        });
+      });
+    }
+  });
+}

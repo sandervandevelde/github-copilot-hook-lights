@@ -42,11 +42,18 @@ stops its turn, `running` on prompt submission, and `idle` when the session
 ends. A session can start only when its first prompt is submitted, so
 `completed` may be followed immediately by `running`.
 For SDK sessions, the daemon observes the current local session log:
+starting an observer sets `completed`; a daemon code reload then restores
+the previously saved state. The observer starts when a hook first attaches
+a session log, not automatically when the workspace opens.
+loading or resuming the observed session sets `completed` before a prompt;
 pending permission requests show `waiting` after 150 milliseconds, approval
 returns to `running`, and cancelling chat sets `idle`. Log contents are not
 published or sent anywhere. Only the most recently attached session is tracked.
 The SDK log format is not a stable public API; changes can require updating
 `session-observer.js`. Observer errors are reported on standard error.
+Temporary log-read errors are retried without detaching the observer.
+Inspect `http://127.0.0.1:45678/status` for the attached session, read position,
+recent lifecycle events, and MQTT publication status.
 
 Without a session log in the hook input, outstanding tools show `waiting`
 after 1.5 seconds as a fallback. That fallback cannot distinguish approval
@@ -55,8 +62,10 @@ prompts from long-running tools or detect chat cancellation.
 Restart any existing tower light daemon after changing its code or hook
 configuration so the new event handling takes effect.
 The detached daemon survives restarting VS Code.
-The daemon detects changes to `towerlight-daemon.js` and exits; the next hook
-starts it with the updated code. Older daemons without this detection must
-be stopped manually once.
+The daemon detects changes to `towerlight-daemon.js` or `session-observer.js`
+and restarts immediately, preserving the observed session, log position, and
+current state. It continues watching for session resumes without needing a
+new prompt. Older daemons that exit and wait for a hook must be restarted
+manually once to load this behavior.
 Changing the topic does not remove retained messages already stored on the
 previous MQTT topic.
