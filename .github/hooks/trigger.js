@@ -1,13 +1,30 @@
 const http = require('http');
 const { spawn } = require('child_process');
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
 
 const state = process.argv[2] || 'idle';
 const PORT = 45678;
 const MAX_ATTEMPTS = 20;
+let sessionLog;
+try {
+  const input = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8').trim();
+  if (input) {
+    const event = JSON.parse(input);
+    const sessionId = event.sessionId || event.session_id;
+    sessionLog = event.transcriptPath || event.transcript_path;
+    if (!sessionLog && typeof sessionId === 'string' && /^[a-zA-Z0-9-]+$/.test(sessionId)) {
+      sessionLog = path.join(process.env.COPILOT_HOME || path.join(os.homedir(), '.copilot'),
+        'session-state', sessionId, 'events.jsonl');
+    }
+  }
+} catch (error) {
+  console.error(`Could not read Copilot hook input: ${error.message}`);
+}
 
 function notifyDaemon(attempt = 0) {
-  const req = http.get(`http://127.0.0.1:${PORT}/${state}`, (res) => {
+  const req = http.request(`http://127.0.0.1:${PORT}/${state}`, { method: 'POST' }, (res) => {
     res.resume();
     if (res.statusCode !== 200) {
       finish(`Towerlight daemon returned HTTP ${res.statusCode}; state may not be published yet.`);
@@ -33,6 +50,7 @@ function notifyDaemon(attempt = 0) {
       finish(`Could not reach towerlight daemon: ${error.message}`);
     }
   });
+  req.end(JSON.stringify({ sessionLog }));
 }
 
 function finish(error) {

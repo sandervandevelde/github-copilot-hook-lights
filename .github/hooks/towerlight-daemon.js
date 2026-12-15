@@ -1,5 +1,6 @@
 const http = require('http');
 const mqtt = require('mqtt');
+const observeSession = require('./session-observer');
 
 const MQTT_URL = 'mqtt://192.168.5.101:31883';
 const TOPIC = 'vscode/github/copilot/state';
@@ -10,6 +11,8 @@ const client = mqtt.connect(MQTT_URL);
 let waitingTimer = null;
 let currentState = null;
 let pendingTools = 0;
+let observedLog = null;
+let stopObserving = null;
 
 function publishState(state) {
   currentState = state;
@@ -30,9 +33,41 @@ client.on('connect', () => {
 client.on('error', (error) => console.error(`MQTT connection error: ${error.message}`));
 
 const server = http.createServer((req, res) => {
+  let body = '';
+  req.setEncoding('utf8');
+  req.on('data', (chunk) => {
+    body += chunk;
+    if (body.length > 16384) req.destroy(new Error('Hook request is too large'));
+  });
+  req.on('error', (error) => console.error(`Towerlight request error: ${error.message}`));
+  req.on('end', () => {
+    try {
+      const { sessionLog } = body ? JSON.parse(body) : {};
+      if (sessionLog && sessionLog !== observedLog) {
+        const stop = observeSession(sessionLog, publishState);
+        if (stopObserving) stopObserving();
+        stopObserving = stop;
+        observedLog = sessionLog;
+        clearTimeout(waitingTimer);
+        waitingTimer = null;
+        pendingTools = 0;
+      }
+    } catch (error) {
+      console.error(`Could not attach Copilot session observer: ${error.message}`);
+      res.writeHead(400);
+      res.end('Could not attach session observer');
+      return;
+    }
+    handleState(req, res);
+  });
+});
+
+function handleState(req, res) {
   const state = req.url.replace('/', '');
 
-  if (state === 'tool-start') {
+  if (observedLog && ['tool-start', 'tool-end', 'waiting'].includes(state)) {
+    // Permission events, not tool duration, determine waiting in SDK sessions.
+  } else if (state === 'tool-start') {
     pendingTools++;
     if (pendingTools === 1) {
       waitingTimer = setTimeout(() => {
@@ -61,6 +96,11 @@ const server = http.createServer((req, res) => {
 
   res.writeHead(client.connected ? 200 : 503);
   res.end('ok');
-});
+}
 
+server.on('error', (error) => {
+  console.error(`Towerlight server error: ${error.message}`);
+  client.end(true);
+  if (stopObserving) stopObserving();
+});
 server.listen(PORT, '127.0.0.1');

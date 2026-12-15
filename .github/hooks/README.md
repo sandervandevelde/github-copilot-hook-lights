@@ -15,12 +15,18 @@ standard error without blocking Copilot.
 Connecting does not publish a separate `connected` state.
 
 The configured events publish `running` on prompt submission, `completed`
-when the agent stops its turn, and `idle` when the session ends. While tools
-are outstanding, `waiting` is published after a 1.5-second delay; the light
-returns to `running` when all tools have finished or failed. This is an
-approximation: the hooks cannot distinguish a pending confirmation from a
-tool that is already running. A long-running tool can therefore also show
-`waiting`.
+when the agent stops its turn, and `idle` when the session ends.
+For SDK sessions, the daemon observes the current local session log:
+pending permission requests show `waiting` after 150 milliseconds, approval
+returns to `running`, and cancelling chat sets `idle`. Log contents are not
+published or sent anywhere. Only the most recently attached session is tracked.
+The SDK log format is not a stable public API; changes can require updating
+`session-observer.js`. Observer errors are reported on standard error.
+
+Without a session log in the hook input, outstanding tools show `waiting`
+after 1.5 seconds as a fallback. That fallback cannot distinguish approval
+prompts from long-running tools or detect chat cancellation.
 
 Restart any existing tower light daemon after changing its code or hook
 configuration so the new event handling takes effect.
+The detached daemon survives restarting VS Code.
