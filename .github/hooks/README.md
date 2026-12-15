@@ -24,5 +24,3 @@ tool that is already running. A long-running tool can therefore also show
 
 Restart any existing tower light daemon after changing its code or hook
 configuration so the new event handling takes effect.
-
-Run the focused tests with `npm test` in this directory.

@@ -3,9 +3,6 @@
   "version": "1.0.0",
   "description": "",
   "main": "towerlight-daemon.js",
-  "scripts": {
-    "test": "node --test test/*.test.js"
-  },
   "keywords": [],
   "author": "",
   "license": "ISC",
