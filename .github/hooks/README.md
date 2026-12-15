@@ -1,8 +1,27 @@
 # Copilot tower light hooks
 
-The repository hooks require Node.js and the `mqtt` package. If dependencies
-are missing, run `npm install` in this directory. The hook commands are
-relative to the repository root.
+The repository hooks require Node.js and npm.
+
+## Install npm packages
+
+Run this command from the repository root when installing dependencies for the
+first time or when `package.json` or `package-lock.json` has changed:
+
+```powershell
+npm --prefix .github/hooks install
+```
+
+To install exactly the dependency versions recorded in `package-lock.json`,
+use:
+
+```powershell
+npm --prefix .github/hooks ci
+```
+
+## How it works
+
+Both commands create or update the `node_modules` directory under
+`.github/hooks`. The hook commands are relative to the repository root.
 Commands use Copilot's shell-free `exec` and `args` configuration so event
 JSON on stdin is passed directly to Node.js rather than through a shell.
 Restart the Copilot session after changing the configuration.
