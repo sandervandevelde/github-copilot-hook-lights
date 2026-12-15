@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "hooks": {
+    "userPromptSubmitted": [
+      { "type": "command", "command": "node ~/.copilot/hooks/trigger.js running" }
+    ],
+    "preToolUse": [
+      { "type": "command", "command": "node ~/.copilot/hooks/trigger.js waiting" }
+    ],
+    "postToolUse": [
+      { "type": "command", "command": "node ~/.copilot/hooks/trigger.js running" }
+    ],
+    "agentStop": [
+      { "type": "command", "command": "node ~/.copilot/hooks/trigger.js completed" }
+    ],
+    "sessionEnd": [
+      { "type": "command", "command": "node ~/.copilot/hooks/trigger.js idle" }
+    ]
+  }
+}
