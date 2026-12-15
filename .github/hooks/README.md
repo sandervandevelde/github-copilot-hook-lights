@@ -18,13 +18,14 @@ use:
 npm --prefix .github/hooks ci
 ```
 
-## How it works
-
 Both commands create or update the `node_modules` directory under
 `.github/hooks`. The hook commands are relative to the repository root.
 Commands use Copilot's shell-free `exec` and `args` configuration so event
 JSON on stdin is passed directly to Node.js rather than through a shell.
 Restart the Copilot session after changing the configuration.
+
+## How it works
+
 
 The first hook starts a local daemon on `127.0.0.1:45678`. The daemon publishes
 retained states to the MQTT broker and topic configured in
@@ -36,6 +37,80 @@ Connecting does not publish a separate `connected` state.
 MQTT messages are JSON: `waiting` publishes `{"active":8}`, `running`
 publishes `{"active":4}`, `completed` publishes `{"active":2}`, and `idle`
 publishes `{"active":1}`.
+
+### State diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+
+    idle --> completed: session start / session.resume
+    idle --> running: user prompt submitted
+    idle --> waiting: unresolved question or permission
+
+    completed --> running: user prompt submitted
+    completed --> idle: session shutdown / session end
+    completed --> waiting: unresolved question or permission
+
+    running --> waiting: ask_user or permission requested
+    running --> completed: agent stop / agentStop
+    running --> idle: session shutdown / session end / chat cancelled
+
+    waiting --> running: all questions and permissions resolved
+    waiting --> idle: chat cancelled / session shutdown / session end
+    waiting --> completed: agent stop / agentStop
+```
+
+The `completed` state means the agent turn has stopped and the session is
+ready. The `running` state means a prompt or agent turn is active. The
+`waiting` state means an `ask_user` question or permission is outstanding.
+Subagent lifecycle events do not change the main-agent state or attach a
+different session log.
+
+### Event flow
+
+```mermaid
+sequenceDiagram
+    participant Hook as Copilot hook
+    participant Trigger as trigger.js
+    participant Daemon as Tower light daemon
+    participant Observer as Session observer
+    participant Broker as MQTT broker
+
+    Hook->>Trigger: hook event and optional session log
+    alt Subagent hook
+        Trigger-->>Hook: {}
+    else Main-agent hook
+        Trigger->>Daemon: POST /<state> with sessionLog
+        Daemon->>Daemon: attach session log when it changes
+        Daemon->>Observer: start or continue observing
+        Observer-->>Daemon: completed, running, waiting, or idle
+        Daemon->>Broker: publish retained {active: n}
+        Broker-->>Daemon: publish acknowledgement
+        Daemon-->>Trigger: 200 OK
+        Trigger-->>Hook: {}
+    end
+```
+
+When session-log observation is active, session events take precedence over
+fallback hook timers. Fallback tool hooks are used only while no session log
+is attached:
+
+```mermaid
+flowchart LR
+    A[Hook receives event] --> B{Session log attached?}
+    B -- Yes --> C[Observe session log]
+    C --> D{Session event}
+    D --> E[ask_user or permission: waiting after 150 ms]
+    D --> F[resolved question or permission: running]
+    D --> G[user prompt: running]
+    D --> H[session/agent stop: completed]
+    D --> I[session end/abort/cancellation: idle]
+    B -- No --> J{Fallback hook}
+    J --> K[tool-start: waiting after 1.5 s]
+    J --> L[tool-end: running]
+    J --> M[running/completed/idle: publish state]
+```
 
 The configured events publish `completed` when a session starts or the agent
 stops its turn, `running` on prompt submission, and `idle` when the session
@@ -74,14 +149,3 @@ new prompt. Older daemons that exit and wait for a hook must be restarted
 manually once to load this behavior.
 Changing the topic does not remove retained messages already stored on the
 previous MQTT topic.
-
-## Run regression tests
-
-From the repository root:
-
-```powershell
-node --test .github\hooks\session-observer.test.js .github\hooks\trigger.test.js
-```
-
-Tests use temporary session logs and stubbed hook requests, without publishing
-MQTT messages.
