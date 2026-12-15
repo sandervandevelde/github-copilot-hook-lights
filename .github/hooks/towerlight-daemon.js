@@ -100,29 +100,31 @@ const server = http.createServer((req, res) => {
 function handleState(req, res) {
   const state = req.url.replace('/', '');
 
-  if (observedLog && ['tool-start', 'tool-end', 'waiting'].includes(state)) {
-    // Permission events, not tool duration, determine waiting in SDK sessions.
-  } else if (state === 'tool-start') {
-    pendingTools++;
-    if (pendingTools === 1) {
+  if (!observedLog) {
+    if (state === 'tool-start') {
+      pendingTools++;
+      if (pendingTools === 1) {
+        waitingTimer = setTimeout(() => {
+          waitingTimer = null;
+          publishState('waiting');
+        }, WAITING_DEBOUNCE_MS);
+      }
+    } else if (state === 'tool-end') {
+      if (pendingTools > 0 && --pendingTools === 0) {
+        clearTimeout(waitingTimer);
+        waitingTimer = null;
+        publishState('running');
+      }
+    } else if (state === 'waiting') {
+      clearTimeout(waitingTimer);
       waitingTimer = setTimeout(() => {
         waitingTimer = null;
         publishState('waiting');
       }, WAITING_DEBOUNCE_MS);
     }
-  } else if (state === 'tool-end') {
-    if (pendingTools > 0 && --pendingTools === 0) {
-      clearTimeout(waitingTimer);
-      waitingTimer = null;
-      publishState('running');
-    }
-  } else if (state === 'waiting') {
-    clearTimeout(waitingTimer);
-    waitingTimer = setTimeout(() => {
-      waitingTimer = null;
-      publishState('waiting');
-    }, WAITING_DEBOUNCE_MS);
-  } else if (['running', 'completed', 'idle'].includes(state)) {
+  }
+
+  if (['running', 'completed', 'idle'].includes(state)) {
     clearTimeout(waitingTimer);
     waitingTimer = null;
     pendingTools = 0;

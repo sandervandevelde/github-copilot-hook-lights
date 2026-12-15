@@ -1,10 +1,6 @@
 {
   "name": "hooks",
   "version": "1.0.0",
-  "description": "",
-  "main": "towerlight-daemon.js",
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "dependencies": {
     "mqtt": "^5.18.0"
