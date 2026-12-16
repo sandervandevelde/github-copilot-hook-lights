@@ -7,6 +7,7 @@ const os = require('os');
 const state = process.argv[2] || 'idle';
 const PORT = 45678;
 const MAX_ATTEMPTS = 20;
+const NOTIFICATION_TIMEOUT_MS = 5000;
 let sessionLog;
 try {
   const input = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8').trim();
@@ -66,4 +67,6 @@ function finish(error) {
   process.exit(0);
 }
 
+setTimeout(() => finish('Timed out notifying towerlight daemon; state may not be published yet.'),
+  NOTIFICATION_TIMEOUT_MS);
 notifyDaemon();

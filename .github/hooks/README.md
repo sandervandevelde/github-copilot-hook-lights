@@ -31,7 +31,9 @@ The first hook starts a local daemon on `127.0.0.1:45678`. The daemon publishes
 retained states to the MQTT broker and topic configured in
 `towerlight-daemon.js`. When the broker is disconnected, it keeps the latest
 state and publishes it after reconnecting. Hook failures are reported on
-standard error without blocking Copilot.
+standard error; an offline broker makes the hook report HTTP 503 without
+waiting for reconnection. If the local daemon cannot be reached, the hook
+stops retrying after at most five seconds and lets Copilot continue.
 Connecting does not publish a separate `connected` state.
 
 MQTT messages are JSON: `waiting` publishes `{"active":8}`, `running`
